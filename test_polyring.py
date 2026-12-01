@@ -5,7 +5,7 @@ import unittest
 from fractions import Fraction
 
 from polynomial import Polynomial
-from polyring import (Integers, IntegersMod, MatrixRing, PolynomialRing, Rationals)
+from polyring import (Integers, IntegersMod, MatrixRing, Poly, PolynomialRing, Rationals)
 
 Z, Q = Integers(), Rationals()
 
@@ -212,6 +212,60 @@ class TestNested(unittest.TestCase):
         self.assertEqual(s, X**2 + 2 * X * Y + Y**2)
         self.assertEqual(s[1], ZX([0, 2]))           # coefficient of Y is 2X in Z[X]
         self.assertEqual(X * Y, Y * X)
+
+
+class TestSumAndProductFormulas(unittest.TestCase):
+    """sum = sum_j (a_j + b_j) X^j ;  product = sum_{j=0}^{2n} (sum_{i=0}^{j} a_i b_(j-i)) X^j."""
+
+    @staticmethod
+    def literal(R, a, b):
+        n = max(len(a), len(b)) - 1
+        a = a + [R.zero] * (n + 1 - len(a))
+        b = b + [R.zero] * (n + 1 - len(b))
+        A = lambda k: a[k] if k <= n else R.zero
+        B = lambda k: b[k] if k <= n else R.zero
+        s = [R.add(a[j], b[j]) for j in range(n + 1)]
+        p = []
+        for j in range(2 * n + 1):
+            c = R.zero
+            for i in range(j + 1):
+                c = R.add(c, R.mul(A(i), B(j - i)))
+            p.append(c)
+        return s, p
+
+    def test_matches_literal_formulas(self):
+        rng = random.Random(7)
+        for PR in RINGS:
+            R = PR.base
+            for _ in range(15):
+                f, g = rand_poly(PR, rng), rand_poly(PR, rng)
+                a, b = list(f.coeffs) or [R.zero], list(g.coeffs) or [R.zero]
+                s, p = self.literal(R, a, b)
+                self.assertEqual(f + g, PR(s) if not isinstance(R, PolynomialRing) else Poly(PR, tuple(s)))
+                self.assertEqual(f * g, PR(p) if not isinstance(R, PolynomialRing) else Poly(PR, tuple(p)))
+
+    def test_worked_example(self):
+        ZX = PolynomialRing(Z)
+        f, g = ZX([1, 2, 3]), ZX([4, 5, 6])          # n = 2, so j runs 0..4
+        # c_0 = 1*4, c_1 = 1*5+2*4, c_2 = 1*6+2*5+3*4, c_3 = 2*6+3*5, c_4 = 3*6
+        self.assertEqual(f * g, ZX([4, 13, 28, 27, 18]))
+        self.assertEqual(f + g, ZX([5, 7, 9]))
+        self.assertIn("c_2 = 1*6 + 2*5 + 3*4 = 28", f.explain_product(g))
+
+    def test_different_lengths_padded_with_zeros(self):
+        ZX = PolynomialRing(Z)
+        f, g = ZX([1, 1]), ZX([0, 0, 0, 2])          # n = 3 after padding
+        self.assertEqual(f * g, ZX([0, 0, 0, 2, 2]))
+        self.assertEqual(f + g, ZX([1, 1, 0, 2]))
+
+    def test_top_coefficient_and_order(self):
+        # c_2n = a_n b_n, and for non-commutative R the order a_i b_(j-i) matters
+        M = MatrixRing(Z, 2)
+        MX = PolynomialRing(M)
+        A, B = ((0, 1), (0, 0)), ((0, 0), (1, 0))
+        f, g = MX([M.one, A]), MX([M.one, B])
+        self.assertEqual((f * g)[2], M.mul(A, B))
+        self.assertNotEqual((f * g)[2], M.mul(B, A))
 
 
 if __name__ == "__main__":

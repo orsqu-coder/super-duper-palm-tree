@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from itertools import product, zip_longest
+from itertools import product
 from typing import Iterable, Optional
 
 
@@ -351,13 +351,21 @@ class Poly:
         except (TypeError, ValueError):
             return None
 
+    def _padded(self, o: "Poly") -> tuple[int, list, list]:
+        """Write both as sum_{j=0}^{n} with a common n (missing a_j, b_j are 0)."""
+        n = max(len(self.coeffs), len(o.coeffs), 1) - 1
+        a = [self[j] for j in range(n + 1)]
+        b = [o[j] for j in range(n + 1)]
+        return n, a, b
+
     def __add__(self, other):
+        """sum_{j=0}^{n} (a_j + b_j) X^j."""
         o = self._c(other)
         if o is None:
             return NotImplemented
         R = self.ring.base
-        return Poly(self.ring, tuple(R.add(a, b) for a, b in
-                                     zip_longest(self.coeffs, o.coeffs, fillvalue=R.zero)))
+        n, a, b = self._padded(o)
+        return Poly(self.ring, tuple(R.add(a[j], b[j]) for j in range(n + 1)))
 
     def __radd__(self, other):
         o = self._c(other)
@@ -376,17 +384,33 @@ class Poly:
         return NotImplemented if o is None else o + (-self)
 
     def __mul__(self, other):
+        """sum_{j=0}^{2n} ( sum_{i=0}^{j} a_i b_(j-i) ) X^j,  with a_i = b_i = 0 for i > n."""
         o = self._c(other)
         if o is None:
             return NotImplemented
         R = self.ring.base
-        if not self.coeffs or not o.coeffs:
-            return self.ring.zero
-        out = [R.zero] * (len(self.coeffs) + len(o.coeffs) - 1)
-        for i, a in enumerate(self.coeffs):        # (a X^i)(b X^j) = (a b) X^(i+j)
-            for j, b in enumerate(o.coeffs):
-                out[i + j] = R.add(out[i + j], R.mul(a, b))
-        return Poly(self.ring, tuple(out))
+        n, a, b = self._padded(o)
+        coef = lambda k, seq: seq[k] if k <= n else R.zero
+        c = []
+        for j in range(2 * n + 1):
+            s = R.zero
+            for i in range(j + 1):
+                s = R.add(s, R.mul(coef(i, a), coef(j - i, b)))   # a_i before b_(j-i)
+            c.append(s)
+        return Poly(self.ring, tuple(c))
+
+    def explain_product(self, other) -> str:
+        """Show c_j = sum_{i=0}^{j} a_i b_(j-i) for j = 0..2n."""
+        o = self.ring.coerce(other)
+        R = self.ring.base
+        n, a, b = self._padded(o)
+        coef = lambda k, seq: seq[k] if k <= n else R.zero
+        lines = [f"n = {n}:  a = {[R.fmt(v) for v in a]},  b = {[R.fmt(v) for v in b]}"]
+        for j in range(2 * n + 1):
+            parts = " + ".join(f"{R.fmt(coef(i, a))}*{R.fmt(coef(j - i, b))}" for i in range(j + 1))
+            lines.append(f"  c_{j} = {parts} = {R.fmt((self * o)[j])}")
+        lines.append(f"  product = {self * o}")
+        return "\n".join(lines)
 
     def __rmul__(self, other):
         o = self._c(other)
