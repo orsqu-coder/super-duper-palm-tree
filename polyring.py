@@ -42,6 +42,7 @@ class Ring:
 
     is_commutative = True
     is_domain = False          # no zero divisors (and commutative, 1 != 0)
+    is_field = False
 
     # -- required ------------------------------------------------------------
     zero = None
@@ -115,6 +116,43 @@ class Ring:
         """All elements for a finite ring, else None."""
         return None
 
+    # -- gcd / unique factorization structure ----------------------------------
+    # Implemented for fields here, for Z in Integers, and for D[X] (D a UFD) in
+    # PolynomialRing -- the inductive step of "D a UFD => D[X] a UFD".
+    def unit_part(self, a):
+        """The unit u with a = u * normalize(a)."""
+        if self.is_field:
+            return self.one if self.is_zero(a) else a
+        raise NotImplementedError(f"no unit normal form in {self}")
+
+    def exact_div(self, a, b):
+        """a / b when b divides a (ValueError otherwise)."""
+        if self.is_field:
+            if self.is_zero(b):
+                raise ZeroDivisionError("division by zero")
+            return self.mul(a, self.inverse(b))
+        raise NotImplementedError(f"exact division not available in {self}")
+
+    def normalize(self, a):
+        """Canonical associate of a (e.g. |a| in Z, monic polynomials over a field)."""
+        return self.exact_div(a, self.unit_part(a))
+
+    def gcd(self, a, b):
+        """Normalized greatest common divisor."""
+        if self.is_field:
+            return self.zero if self.is_zero(a) and self.is_zero(b) else self.one
+        raise NotImplementedError(f"gcd not available in {self}")
+
+    def divides(self, a, b) -> bool:
+        """a | b."""
+        if self.is_zero(a):
+            return self.is_zero(b)
+        try:
+            self.exact_div(b, a)
+            return True
+        except ValueError:
+            return False
+
     def fmt(self, a) -> str:
         return str(a)
 
@@ -144,11 +182,22 @@ class Integers(Ring):
             return a
         raise ValueError(f"{a} is not a unit in Z")
 
+    def unit_part(self, a): return -1 if a < 0 else 1
+    def gcd(self, a, b): return math.gcd(a, b)
+
+    def exact_div(self, a, b):
+        if b == 0:
+            raise ZeroDivisionError("division by zero")
+        if a % b:
+            raise ValueError(f"{b} does not divide {a} in Z")
+        return a // b
+
     def __repr__(self): return "Z"
 
 
 class Rationals(Ring):
     is_domain = True
+    is_field = True
     zero, one = Fraction(0), Fraction(1)
 
     def add(self, a, b): return a + b
@@ -172,6 +221,7 @@ class IntegersMod(Ring):
         self.n = n
         self.zero, self.one = 0, 1 % n
         self.is_domain = n > 1 and all(n % d for d in range(2, math.isqrt(n) + 1))
+        self.is_field = self.is_domain             # a finite domain is a field
 
     def add(self, a, b): return (a + b) % self.n
     def neg(self, a): return (-a) % self.n
@@ -249,6 +299,11 @@ class PolynomialRing(Ring):
 
     def __init__(self, base: Ring, var: str = "X"):
         self.base, self.var = base, var
+        inner = isinstance(base, PolynomialRing)
+        self.vars = (base.vars if inner else ()) + (var,)        # (X1, ..., Xn)
+        self.coeff_ring = base.coeff_ring if inner else base      # R in R[X1, ..., Xn]
+        if var in self.vars[:-1]:
+            raise ValueError(f"indeterminate {var} already used: they must be distinct")
         self.is_commutative = base.is_commutative
         self.is_domain = base.is_domain
         self.zero = Poly(self, ())
@@ -268,13 +323,10 @@ class PolynomialRing(Ring):
 
     # -- Ring interface --------------------------------------------------------
     def coerce(self, x) -> "Poly":
-        if isinstance(x, Poly):
-            if x.ring == self:
-                return x
-            if x.ring == self.base:      # element of R that happens to be a polynomial
-                return Poly(self, (x,))
-            raise TypeError(f"cannot coerce element of {x.ring} into {self}")
-        return Poly(self, (self.base.coerce(x),))
+        """Elements of this ring, or of any ring it is built on (as constants)."""
+        if isinstance(x, Poly) and x.ring == self:
+            return x
+        return Poly(self, (self.base.coerce(x),))   # recurses down R[X1..Xn-1] -> ... -> R
 
     def add(self, a, b): return a + b
     def neg(self, a): return -a
@@ -310,7 +362,75 @@ class PolynomialRing(Ring):
 
     def _key(self): return ("Poly", self.base._key(), self.var)
 
-    def __repr__(self): return f"{self.base!r}[{self.var}]"
+    def __repr__(self): return f"{self.coeff_ring!r}[{', '.join(self.vars)}]"
+
+    # -- D[X] is a UFD when D is (Gauss) -------------------------------------
+    def _const(self, a) -> "Poly":
+        return Poly(self, (a,))
+
+    def unit_part(self, p: "Poly") -> "Poly":
+        p = self.coerce(p)
+        return self.one if p.is_zero() else self._const(self.base.unit_part(p.leading_coefficient))
+
+    def exact_div(self, f: "Poly", g: "Poly") -> "Poly":
+        f, g = self.coerce(f), self.coerce(g)
+        if g.is_zero():
+            raise ZeroDivisionError("division by the zero polynomial")
+        B = self.base
+        q, r = self.zero, f
+        while not r.is_zero():
+            if r.degree < g.degree:
+                raise ValueError(f"{g} does not divide {f}")
+            c = B.exact_div(r.leading_coefficient, g.leading_coefficient)   # may raise
+            t = self.monomial(c, r.degree - g.degree)
+            q, r = q + t, r - t * g
+        return q
+
+    def content(self, p: "Poly"):
+        """gcd of the coefficients of p, an element of D."""
+        g = self.base.zero
+        for c in self.coerce(p).coeffs:
+            g = self.base.gcd(g, c)
+        return g
+
+    def primitive_part(self, p: "Poly") -> "Poly":
+        p = self.coerce(p)
+        if p.is_zero():
+            return p
+        c = self.content(p)
+        return Poly(self, tuple(self.base.exact_div(a, c) for a in p.coeffs))
+
+    def pseudo_remainder(self, f: "Poly", g: "Poly") -> "Poly":
+        """r with lc(g)^k f = q g + r, deg r < deg g: division without dividing in D."""
+        f, g = self.coerce(f), self.coerce(g)
+        lc = self._const(g.leading_coefficient)
+        r = f
+        while not r.is_zero() and r.degree >= g.degree:
+            r = r * lc - self.monomial(r.leading_coefficient, r.degree - g.degree) * g
+        return r
+
+    def gcd(self, f: "Poly", g: "Poly") -> "Poly":
+        """Normalized gcd in D[X] via contents and the primitive remainder sequence:
+        gcd(f, g) = gcd(cont f, cont g) * gcd(pp f, pp g)   (Gauss's lemma)."""
+        f, g = self.coerce(f), self.coerce(g)
+        if f.is_zero():
+            return self.normalize(g)
+        if g.is_zero():
+            return self.normalize(f)
+        c = self.base.gcd(self.content(f), self.content(g))
+        a, b = self.primitive_part(f), self.primitive_part(g)
+        if a.degree < b.degree:
+            a, b = b, a
+        while not b.is_zero():
+            r = self.pseudo_remainder(a, b)
+            a, b = b, self.primitive_part(r)
+        return self.normalize(self.primitive_part(a) * self._const(c))
+
+    def lcm(self, f: "Poly", g: "Poly") -> "Poly":
+        f, g = self.coerce(f), self.coerce(g)
+        if f.is_zero() or g.is_zero():
+            return self.zero
+        return self.normalize(self.exact_div(f * g, self.gcd(f, g)))
 
 
 class Poly:
@@ -497,11 +617,26 @@ class Poly:
     def inverse(self) -> "Poly":
         return self.ring.inverse(self)
 
+    # -- several variables -------------------------------------------------------
+    def terms(self) -> dict:
+        """{(e1, ..., en): c} for c X1^e1 ... Xn^en, c in the coefficient ring R."""
+        R = self.ring.base
+        out = {}
+        for j, a in enumerate(self.coeffs):
+            if isinstance(R, PolynomialRing):
+                for e, c in a.terms().items():
+                    out[e + (j,)] = c
+            elif not R.is_zero(a):
+                out[(j,)] = a
+        return out
+
     # -- display ---------------------------------------------------------------
     def __repr__(self):
         R, x = self.ring.base, self.ring.var
         if not self.coeffs:
             return "0"
+        if isinstance(R, PolynomialRing):
+            return _fmt_terms(self.terms(), self.ring.vars, self.ring.coeff_ring)
         terms = []
         for j in range(len(self.coeffs) - 1, -1, -1):
             a = self.coeffs[j]
@@ -515,6 +650,31 @@ class Poly:
             mon = "" if j == 0 else x if j == 1 else f"{x}^{j}"
             terms.append(s + mon if s else mon)
         return " + ".join(terms).replace("+ -", "- ")
+
+
+def _fmt_terms(terms: dict, names, K: Ring) -> str:
+    """c X1^e1 ... Xn^en terms, highest total degree first (graded reverse lex)."""
+    order = sorted(terms, key=lambda e: (sum(e), tuple(-v for v in reversed(e))), reverse=True)
+    out = []
+    for e in order:
+        c = terms[e]
+        mon = "*".join(n if k == 1 else f"{n}^{k}" for n, k in zip(names, e) if k)
+        s = K.fmt(c)
+        sign = ""
+        if s.startswith("-") and " " not in s:
+            sign, s = "-", s[1:]
+        if " " in s or ("/" in s and mon):
+            s = f"({s})"
+        s = sign + s
+        if not mon:
+            out.append(s)
+        elif K.eq(c, K.one):
+            out.append(mon)
+        elif K.eq(c, K.neg(K.one)):
+            out.append("-" + mon)
+        else:
+            out.append(f"{s}*{mon}")
+    return " + ".join(out).replace("+ -", "- ")
 
 
 if __name__ == "__main__":
