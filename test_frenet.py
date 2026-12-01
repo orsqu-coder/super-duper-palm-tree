@@ -1,7 +1,9 @@
 import math
 import unittest
 
-from frenet import SpaceCurve, _cross, _dot, _norm, frenet_serret_rhs, integrate_frenet_serret
+from concavity import DOWN, UP, concavity_at
+from frenet import (SpaceCurve, _cross, _dot, _norm, center_of_curvature, frenet_serret_rhs,
+                    graph_curvature, integrate_frenet_serret, radius_of_curvature)
 from polynomial import Polynomial
 
 x = Polynomial.x()
@@ -115,6 +117,45 @@ class TestFrenet(unittest.TestCase):
         for smp in path:
             self.assertVec(smp.B, (0, 0, 1))
             self.assertAlmostEqual(smp.point[2], 0)
+
+
+class TestGraphCurvature(unittest.TestCase):
+    def test_parabola(self):
+        p = x**2                               # y' = 2x, y'' = 2
+        self.assertAlmostEqual(graph_curvature(p, 0), 2)
+        self.assertAlmostEqual(graph_curvature(p, 1), 2 / 5**1.5)
+        self.assertAlmostEqual(graph_curvature(-p, 1), -2 / 5**1.5)
+        self.assertAlmostEqual(graph_curvature(-p, 1, signed=False), 2 / 5**1.5)
+
+    def test_line_has_zero_curvature(self):
+        self.assertEqual(graph_curvature(3 * x + 1, 7), 0)
+        self.assertEqual(radius_of_curvature(3 * x + 1, 7), math.inf)
+        with self.assertRaises(ValueError):
+            center_of_curvature(3 * x + 1, 7)
+
+    def test_matches_space_curve_formula(self):
+        # |r' x r''| / |r'|^3 for r(t) = (t, f(t), 0) reduces to |y''| / (1 + y'^2)^(3/2)
+        for f in (x**3 - 3 * x, -x**4 + 2 * x, 0.5 * x**2 - x):
+            c = SpaceCurve(x, f)
+            for t in (-1.2, 0.3, 1.7):
+                self.assertAlmostEqual(graph_curvature(f, t, signed=False), c.curvature(t))
+
+    def test_sign_matches_concavity(self):
+        f = x**3 - 3 * x
+        for t, want in ((-2, DOWN), (-0.5, DOWN), (0.5, UP), (2, UP)):
+            k = graph_curvature(f, t)
+            self.assertEqual(UP if k > 0 else DOWN, want)
+            self.assertEqual(concavity_at(f, t), want)
+        self.assertEqual(graph_curvature(f, 0), 0)   # inflection point
+
+    def test_osculating_circle(self):
+        self.assertEqual(center_of_curvature(x**2, 0), (0, 0.5))
+        self.assertAlmostEqual(radius_of_curvature(x**2, 0), 0.5)
+        # centre lies at distance R from the point, along the normal direction
+        f = x**3 - 3 * x
+        for t in (-1.5, 0.8, 2.0):
+            cx, cy = center_of_curvature(f, t)
+            self.assertAlmostEqual(math.hypot(cx - t, cy - f(t)), radius_of_curvature(f, t))
 
 
 if __name__ == "__main__":

@@ -152,6 +152,38 @@ class SpaceCurve:
         raise ValueError("wrt must be 's' or 't'")
 
 
+# ---- curvature of a graph y = f(x) ------------------------------------------
+def graph_curvature(f: Polynomial, x: float, signed: bool = True) -> float:
+    """Curvature of the graph y = f(x):
+
+        kappa = y'' / (1 + (y')^2)^(3/2)
+
+    signed=True keeps the sign of y'' (> 0 concave up, < 0 concave down);
+    signed=False returns |kappa|, which equals SpaceCurve(x, f(x)).curvature.
+    """
+    d1, d2 = float(f.derivative()(x)), float(f.derivative(2)(x))
+    k = d2 / (1 + d1 * d1) ** 1.5
+    return k if signed else abs(k)
+
+
+def radius_of_curvature(f: Polynomial, x: float) -> float:
+    """1 / |kappa|; infinite where the graph is locally straight (y'' = 0)."""
+    k = graph_curvature(f, x, signed=False)
+    return math.inf if k == 0 else 1 / k
+
+
+def center_of_curvature(f: Polynomial, x: float) -> tuple[float, float]:
+    """Centre of the osculating circle at (x, f(x)):
+
+        ( x - y'(1 + y'^2)/y'',  y + (1 + y'^2)/y'' )
+    """
+    y, d1, d2 = float(f(x)), float(f.derivative()(x)), float(f.derivative(2)(x))
+    if d2 == 0:
+        raise ValueError(f"y''({x}) = 0: curvature is zero, no osculating circle")
+    w = (1 + d1 * d1) / d2
+    return (x - d1 * w, y + w)
+
+
 # ---- Frenet–Serret equations ------------------------------------------------
 def _add(*vs: Vec) -> Vec:
     return (sum(v[0] for v in vs), sum(v[1] for v in vs), sum(v[2] for v in vs))
