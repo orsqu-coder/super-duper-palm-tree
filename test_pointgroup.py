@@ -137,5 +137,36 @@ class TestCharacterTables(unittest.TestCase):
             point_group("S3")          # odd S_n is C_nh, not S_n
 
 
+class TestCSV(unittest.TestCase):
+    def test_intersections_are_products(self):
+        import csv, io
+        for name in ("C3v", "D2d", "Td", "Oh"):
+            G = point_group(name)
+            rows = list(csv.reader(io.StringIO(G.cayley_csv())))
+            cols = rows[0][1:]
+            self.assertEqual(len(rows), G.order + 1)
+            self.assertEqual(cols, [o.label for o in G.ops])
+            for row in rows[1:]:
+                a = row[0]
+                for b, cell in zip(cols, row[1:]):
+                    self.assertEqual(cell, G.multiply(a, b))
+
+    def test_character_csv(self):
+        import csv, io
+        rows = list(csv.reader(io.StringIO(point_group("Td").character_csv())))
+        self.assertEqual(rows[0], ["Td", "E", "8C3", "3C2", "6S4", "6σd"])
+        self.assertEqual(rows[4], ["T1", "3", "0", "-1", "1", "-1"])
+        self.assertTrue(list(csv.reader(io.StringIO(point_group("C3").character_csv())))[0][0]
+                        .startswith("C3 (ε = exp(2πi/3))"))
+
+    def test_write_file(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c2v.csv")
+            text = point_group("C2v").cayley_csv(path)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), text)
+
+
 if __name__ == "__main__":
     unittest.main()

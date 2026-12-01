@@ -1,0 +1,5 @@
+C2h: row*col,E,C2,i,σh
+E,E,C2,i,σh
+C2,C2,E,σh,i
+i,i,σh,E,C2
+σh,σh,i,C2,E

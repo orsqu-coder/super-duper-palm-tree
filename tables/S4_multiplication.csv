@@ -1,0 +1,5 @@
+S4: row*col,E,C2,S4,S4^3
+E,E,C2,S4,S4^3
+C2,C2,E,S4^3,S4
+S4,S4,S4^3,C2,E
+S4^3,S4^3,S4,E,C2

@@ -19,6 +19,8 @@ from printed tables, but the characters themselves are exact up to rounding.
 from __future__ import annotations
 
 import cmath
+import csv
+import io
 import math
 import re
 from dataclasses import dataclass, field
@@ -207,6 +209,30 @@ class PointGroup:
                                                 for b in range(self.order)))
         return "\n".join(rows)
 
+    # -- CSV export -------------------------------------------------------------
+    def cayley_rows(self) -> list[list[str]]:
+        """Multiplication table as rows: the cell where row a meets column b is the
+        solution a*b (apply b first, then a). First row/column hold the labels."""
+        labels = [o.label for o in self.ops]
+        rows = [[f"{self.name}: row*col"] + labels]
+        for a, la in enumerate(labels):
+            rows.append([la] + [labels[self.table[a][b]] for b in range(self.order)])
+        return rows
+
+    def character_rows(self) -> list[list[str]]:
+        """Character table as rows: irreps down, classes across."""
+        cells, eps = _format_characters(self)
+        corner = self.name + (f" (ε = exp(2πi/{eps}))" if eps else "")
+        rows = [[corner] + [c.header for c in self.classes]]
+        rows += [[ir.label] + row for ir, row in zip(self.irreps, cells)]
+        return rows
+
+    def cayley_csv(self, path: str | None = None) -> str:
+        return _write_csv(self.cayley_rows(), path)
+
+    def character_csv(self, path: str | None = None) -> str:
+        return _write_csv(self.character_rows(), path)
+
     def character_table(self) -> str:
         cells, eps = _format_characters(self)
         heads = [self.name] + [c.header for c in self.classes]
@@ -217,6 +243,16 @@ class PointGroup:
         if eps:
             out.append(f"ε = exp(2πi/{eps})")
         return "\n".join(out)
+
+
+def _write_csv(rows: list[list[str]], path: str | None) -> str:
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerows(rows)
+    text = buf.getvalue()
+    if path:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    return text
 
 
 def _conjugacy_classes(table: list[list[int]]) -> list[list[int]]:
@@ -635,10 +671,24 @@ def orthogonality_ok(g: PointGroup) -> bool:
 
 
 if __name__ == "__main__":
-    import sys
+    import argparse
+    import os
 
-    names = sys.argv[1:] or ["C3v"]
-    for nm in names:
+    ap = argparse.ArgumentParser(description="Point group multiplication and character tables")
+    ap.add_argument("groups", nargs="*", default=["C3v"], help="Schoenflies symbols, e.g. C3v D4h Td")
+    ap.add_argument("--csv", metavar="DIR", help="write <group>_multiplication.csv and "
+                                                  "<group>_characters.csv into DIR")
+    args = ap.parse_args()
+    if args.csv:
+        os.makedirs(args.csv, exist_ok=True)
+        for nm in args.groups:
+            G = point_group(nm)
+            for kind, fn in (("multiplication", G.cayley_csv), ("characters", G.character_csv)):
+                path = os.path.join(args.csv, f"{G.name}_{kind}.csv")
+                fn(path)
+                print("wrote", path)
+        raise SystemExit
+    for nm in args.groups:
         G = point_group(nm)
         print(f"Point group {G.name}  (order {G.order}, {len(G.classes)} classes)\n")
         if G.order <= 24:

@@ -1,0 +1,5 @@
+C2v: row*col,E,C2(z),σ(xz),σ(yz)
+E,E,C2(z),σ(xz),σ(yz)
+C2(z),C2(z),E,σ(yz),σ(xz)
+σ(xz),σ(xz),σ(yz),E,C2(z)
+σ(yz),σ(yz),σ(xz),C2(z),E

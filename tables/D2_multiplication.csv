@@ -1,0 +1,5 @@
+D2: row*col,E,C2(x),C2(y),C2(z)
+E,E,C2(x),C2(y),C2(z)
+C2(x),C2(x),E,C2(z),C2(y)
+C2(y),C2(y),C2(z),E,C2(x)
+C2(z),C2(z),C2(y),C2(x),E

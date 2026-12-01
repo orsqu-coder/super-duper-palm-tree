@@ -1,0 +1,9 @@
+D2h: row*col,E,C2(x),C2(y),C2(z),i,σ(xy),σ(xz),σ(yz)
+E,E,C2(x),C2(y),C2(z),i,σ(xy),σ(xz),σ(yz)
+C2(x),C2(x),E,C2(z),C2(y),σ(yz),σ(xz),σ(xy),i
+C2(y),C2(y),C2(z),E,C2(x),σ(xz),σ(yz),i,σ(xy)
+C2(z),C2(z),C2(y),C2(x),E,σ(xy),i,σ(yz),σ(xz)
+i,i,σ(yz),σ(xz),σ(xy),E,C2(z),C2(y),C2(x)
+σ(xy),σ(xy),σ(xz),σ(yz),i,C2(z),E,C2(x),C2(y)
+σ(xz),σ(xz),σ(xy),i,σ(yz),C2(y),C2(x),E,C2(z)
+σ(yz),σ(yz),i,σ(xy),σ(xz),C2(x),C2(y),C2(z),E
